@@ -7,9 +7,9 @@ import DisclaimerModal from "@/components/DisclaimerModal";
 import ReminderScheduler from "@/components/ReminderScheduler";
 
 export const metadata: Metadata = {
-  title: "ClinCalc | 精準計算臨床決策平台",
+  title: "ClinCalc | 看懂體檢報告的健康資訊平台",
   description:
-    "AI 驅動的健康自查平台，支援圖片辨識、數據分析、醫療翻譯。AI-powered health platform with image recognition, data analysis, and medical translation.",
+    "把體檢的數字填進去，看懂哪幾項偏高、偏低。僅供參考，不是醫療診斷。Understand your lab report in plain words. For reference only, not a medical diagnosis.",
 };
 
 export default function RootLayout({

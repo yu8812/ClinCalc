@@ -3,23 +3,27 @@
 import { useState, useRef, useCallback } from "react";
 import {
   ScanLine, Camera, Upload, Send, Copy, Check,
-  Trash2, AlertCircle, X, ImagePlus, Languages, ArrowLeftRight
+  Trash2, AlertCircle, X, ImagePlus, Languages, ArrowLeftRight, ListChecks
 } from "lucide-react";
 import Image from "next/image";
 import { useLang } from "@/contexts/LanguageContext";
 import { saveRecord, saveRecordCloud } from "@/lib/healthStore";
+import ScanCheck from "@/components/ScanCheck";
+import { AnsweredBy, GeminiNotice } from "@/components/GeminiNotice";
 
-type Mode = "scan" | "translate";
+type Mode = "scan" | "translate" | "check";
 
 export default function ScanPage() {
   const { locale } = useLang();
   const [mode, setMode] = useState<Mode>("scan");
+  const [checkOpened, setCheckOpened] = useState(false);
   const [imageFile, setImageFile] = useState<File | null>(null);
   const [imagePreview, setImagePreview] = useState("");
   const [question, setQuestion] = useState("");
   const [translateText, setTranslateText] = useState("");
   const [translateDir, setTranslateDir] = useState<"zh2en" | "en2zh">("zh2en");
   const [result, setResult] = useState("");
+  const [model, setModel] = useState("");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   const [copied, setCopied] = useState(false);
@@ -67,7 +71,7 @@ export default function ScanPage() {
       });
       const data = await res.json();
       if (data.error) setError("辨識失敗，請稍後再試");
-      else setResult(data.result);
+      else { setResult(data.result); setModel(data.model ?? ""); }
     } catch {
       setError("辨識失敗，請稍後再試");
     } finally {
@@ -86,7 +90,7 @@ export default function ScanPage() {
       });
       const data = await res.json();
       if (data.error) setError("翻譯失敗，請稍後再試");
-      else setResult(data.result);
+      else { setResult(data.result); setModel(data.model ?? ""); }
     } catch {
       setError("翻譯失敗，請稍後再試");
     } finally {
@@ -128,14 +132,14 @@ export default function ScanPage() {
       </div>
 
       {/* Mode tabs */}
-      <div className="flex gap-1 p-1 rounded-xl mb-6"
+      <div className="flex flex-wrap gap-1 p-1 rounded-xl mb-6"
         style={{ background: "var(--bg-card)", border: "1px solid var(--border)" }}>
         <button
           onClick={() => { setMode("scan"); setResult(""); setError(""); }}
           className="flex-1 flex items-center justify-center gap-2 py-2 rounded-lg text-sm font-medium transition-all"
           style={{
             background: mode === "scan" ? "var(--accent)" : "transparent",
-            color: mode === "scan" ? "#000" : "var(--text-secondary)",
+            color: mode === "scan" ? "var(--on-brand)" : "var(--text-secondary)",
           }}>
           <ScanLine size={15} /> 圖片掃描 / OCR
         </button>
@@ -144,11 +148,23 @@ export default function ScanPage() {
           className="flex-1 flex items-center justify-center gap-2 py-2 rounded-lg text-sm font-medium transition-all"
           style={{
             background: mode === "translate" ? "var(--accent)" : "transparent",
-            color: mode === "translate" ? "#000" : "var(--text-secondary)",
+            color: mode === "translate" ? "var(--on-brand)" : "var(--text-secondary)",
           }}>
           <Languages size={15} /> 醫療翻譯
         </button>
+        <button
+          onClick={() => { setMode("check"); setCheckOpened(true); setResult(""); setError(""); }}
+          className="grow basis-full sm:basis-0 flex items-center justify-center gap-2 py-2 rounded-lg text-sm font-medium transition-all"
+          style={{
+            background: mode === "check" ? "var(--accent)" : "transparent",
+            color: mode === "check" ? "var(--on-brand)" : "var(--text-secondary)",
+          }}>
+          <ListChecks size={15} /> 逐項核對（測試版）
+        </button>
       </div>
+
+      {/* ── CHECK MODE ── 切到別的分頁再回來，改到一半的數字還在 */}
+      {checkOpened && <div hidden={mode !== "check"}><ScanCheck /></div>}
 
       {/* ── SCAN MODE ── */}
       {mode === "scan" && (
@@ -225,7 +241,7 @@ export default function ScanPage() {
               className="px-3 py-1.5 rounded-lg text-sm font-medium transition-all"
               style={{
                 background: translateDir === "zh2en" ? "var(--accent)" : "var(--bg-card)",
-                color: translateDir === "zh2en" ? "#000" : "var(--text-secondary)",
+                color: translateDir === "zh2en" ? "var(--on-brand)" : "var(--text-secondary)",
                 border: "1px solid var(--border)",
               }}>
               繁中 → 英文
@@ -235,7 +251,7 @@ export default function ScanPage() {
               className="px-3 py-1.5 rounded-lg text-sm font-medium transition-all"
               style={{
                 background: translateDir === "en2zh" ? "var(--accent)" : "var(--bg-card)",
-                color: translateDir === "en2zh" ? "#000" : "var(--text-secondary)",
+                color: translateDir === "en2zh" ? "var(--on-brand)" : "var(--text-secondary)",
                 border: "1px solid var(--border)",
               }}>
               英文 → 繁中
@@ -246,6 +262,12 @@ export default function ScanPage() {
             placeholder="貼上需要翻譯的醫療文字、藥品說明、報告內容..." />
         </>
       )}
+
+      {/* 以下的送出、錯誤、結果只給前兩個分頁用 */}
+      {mode !== "check" && <>
+      {mode === "scan"
+        ? <GeminiNotice button="開始分析" sends="這張照片和你寫的問題" />
+        : <GeminiNotice button="開始翻譯" sends="你貼上的文字" />}
 
       {/* Submit */}
       <div className="flex gap-2 mb-6">
@@ -307,12 +329,14 @@ export default function ScanPage() {
             style={{ color: "var(--text-secondary)" }}>
             {result}
           </div>
+          <AnsweredBy model={model} />
           <div className="mt-4 pt-3 text-xs"
             style={{ borderTop: "1px solid var(--border)", color: "var(--warning)" }}>
             ⚠️ 以上為 AI 參考資訊，不構成醫療診斷。如有疑慮請就醫。
           </div>
         </div>
       )}
+      </>}
     </div>
   );
 }

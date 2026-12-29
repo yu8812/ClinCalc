@@ -2,8 +2,9 @@
 
 import { useState } from "react";
 import { X, TrendingUp, TrendingDown, Brain } from "lucide-react";
-import { REFERENCE_RANGES, checkAbnormal } from "@/lib/referenceRanges";
+import { REFERENCE_RANGES, checkAbnormal, getNormalRange, isAbnormal, rangeFor } from "@/lib/referenceRanges";
 import { renderMarkdown } from "@/lib/renderMarkdown";
+import { AnsweredBy, GeminiNotice } from "@/components/GeminiNotice";
 
 interface TrendPoint {
   date: string;
@@ -19,12 +20,17 @@ interface TrendChartProps {
 
 export default function TrendChart({ metricKey, points, gender, onClose }: TrendChartProps) {
   const [aiResult, setAiResult] = useState("");
+  const [aiModel, setAiModel] = useState("");
   const [aiLoading, setAiLoading] = useState(false);
+
+  // /records 只會傳 35 項裡的項目進來
+  const ref = REFERENCE_RANGES.find((r) => r.key === metricKey)!;
+  const normalRange = rangeFor(ref, gender);
+  const isOff = (value: number) => isAbnormal(checkAbnormal(ref, value, gender));
 
   const analyzeWithAI = async () => {
     setAiLoading(true);
     setAiResult("");
-    const refItem = REFERENCE_RANGES.find((r) => r.key === metricKey);
     // 只送每次的判讀結果與升降方向,不送原始數值(與 /check/detail 同一原則)
     const STATUS_ZH: Record<string, string> = {
       normal: "正常", high: "偏高", low: "偏低",
@@ -32,20 +38,14 @@ export default function TrendChart({ metricKey, points, gender, onClose }: Trend
     };
     const trendText = points
       .map((p, i) => {
-        const status = refItem ? STATUS_ZH[checkAbnormal(refItem, p.value, gender)] ?? "未判定" : "未判定";
+        const status = STATUS_ZH[checkAbnormal(ref, p.value, gender)] ?? "未判定";
         const prev = i > 0 ? points[i - 1].value : null;
         const dir = prev === null ? "" : p.value > prev * 1.02 ? "，較前次上升" : p.value < prev * 0.98 ? "，較前次下降" : "，與前次相近";
         return `${p.date.slice(0, 10)}：${status}${dir}`;
       })
       .join("\n");
-    const normalRange = refItem
-      ? (gender === "M" ? refItem.normal?.male : gender === "F" ? refItem.normal?.female : undefined) ??
-        refItem.normal?.general
-      : undefined;
-    const rangeText = normalRange
-      ? `正常範圍：${normalRange.min ?? ""}${normalRange.min && normalRange.max ? "–" : "≤"}${normalRange.max ?? ""}`
-      : "";
-    const prompt = `請分析以下健康指標的歷史趨勢，判斷趨勢是否健康，並給出具體建議（不推薦藥物名稱）：\n\n指標：${refItem?.label_zh ?? metricKey}\n${rangeText}\n\n歷史判讀結果（由舊到新，不含原始數值）：\n${trendText}`;
+    const rangeText = normalRange ? `參考範圍：${getNormalRange(ref, gender)} ${ref.unit}` : "";
+    const prompt = `請分析以下健康指標的歷史趨勢，判斷趨勢是否健康，並給出具體建議（不推薦藥物名稱）：\n\n指標：${ref.label_zh}\n${rangeText}\n\n歷史判讀結果（由舊到新，不含原始數值）：\n${trendText}`;
     try {
       const res = await fetch("/api/gemini", {
         method: "POST",
@@ -54,18 +54,13 @@ export default function TrendChart({ metricKey, points, gender, onClose }: Trend
       });
       const data = await res.json();
       setAiResult(data.result ?? data.message ?? "分析失敗，請稍後再試");
+      setAiModel(data.model ?? "");
     } catch {
       setAiResult("分析失敗，請稍後再試");
     } finally {
       setAiLoading(false);
     }
   };
-
-  const ref = REFERENCE_RANGES.find((r) => r.key === metricKey);
-
-  const normalRange =
-    (gender === "M" ? ref?.normal?.male : gender === "F" ? ref?.normal?.female : undefined) ??
-    ref?.normal?.general;
 
   const W = 480, H = 160;
   const PAD = { t: 24, r: 20, b: 36, l: 44 };
@@ -77,6 +72,8 @@ export default function TrendChart({ metricKey, points, gender, onClose }: Trend
   const yMin = Math.min(...extValues);
   const yMax = Math.max(...extValues);
   const yRange = yMax - yMin || 1;
+  // 只有上限或只有下限的項目（例如 eGFR ≥ 60），畫一條虛線；兩個都有的畫一塊底色
+  const oneLimit = normalRange?.min == null ? normalRange?.max : normalRange.max == null ? normalRange.min : null;
 
   const toX = (i: number) =>
     PAD.l +
@@ -95,9 +92,7 @@ export default function TrendChart({ metricKey, points, gender, onClose }: Trend
     points.length >= 2 ? ((last.value - first.value) / (Math.abs(first.value) || 1)) * 100 : null;
 
   const isRising = pctChange != null && pctChange > 0;
-  const lastAbnormal =
-    (normalRange?.min != null && last.value < normalRange.min) ||
-    (normalRange?.max != null && last.value > normalRange.max);
+  const lastAbnormal = isOff(last.value);
 
   function fmtDate(iso: string) {
     const d = new Date(iso);
@@ -123,18 +118,13 @@ export default function TrendChart({ metricKey, points, gender, onClose }: Trend
         <div className="flex items-center justify-between mb-4">
           <div>
             <h3 className="text-base font-bold" style={{ color: "var(--text-primary)" }}>
-              {ref?.label_zh ?? metricKey}
+              {ref.label_zh}
             </h3>
             <p className="text-xs mt-0.5" style={{ color: "var(--text-secondary)" }}>
-              {ref?.unit}
-              {normalRange?.min != null && normalRange?.max != null && (
+              {ref.unit}
+              {normalRange && (
                 <span className="ml-2" style={{ color: "#22c55e" }}>
-                  正常值 {normalRange.min}–{normalRange.max}
-                </span>
-              )}
-              {normalRange?.max != null && normalRange?.min == null && (
-                <span className="ml-2" style={{ color: "#22c55e" }}>
-                  正常值 ≤ {normalRange.max}
+                  參考範圍 {getNormalRange(ref, gender)}
                 </span>
               )}
             </p>
@@ -166,11 +156,11 @@ export default function TrendChart({ metricKey, points, gender, onClose }: Trend
                 rx={3}
               />
             )}
-            {/* Only max line */}
-            {normalRange?.max != null && normalRange?.min == null && (
+            {/* Only one limit */}
+            {oneLimit != null && (
               <line
-                x1={PAD.l} y1={toY(normalRange.max)}
-                x2={W - PAD.r} y2={toY(normalRange.max)}
+                x1={PAD.l} y1={toY(oneLimit)}
+                x2={W - PAD.r} y2={toY(oneLimit)}
                 stroke="rgba(34,197,94,0.4)" strokeWidth={1} strokeDasharray="4,3"
               />
             )}
@@ -197,10 +187,7 @@ export default function TrendChart({ metricKey, points, gender, onClose }: Trend
 
             {/* Dots */}
             {points.map((p, i) => {
-              const lo = normalRange?.min;
-              const hi = normalRange?.max;
-              const abnormal =
-                (lo != null && p.value < lo) || (hi != null && p.value > hi);
+              const abnormal = isOff(p.value);
               const isLast = i === points.length - 1;
               return (
                 <g key={i}>
@@ -254,7 +241,7 @@ export default function TrendChart({ metricKey, points, gender, onClose }: Trend
             {pctChange !== null && (
               <div
                 className="flex items-center gap-1 text-xs font-semibold"
-                style={{ color: Math.abs(pctChange) < 5 ? "var(--text-secondary)" : isRising ? "#f59e0b" : "#22c55e" }}
+                style={{ color: "var(--text-secondary)" }}
               >
                 {isRising ? <TrendingUp size={13} /> : <TrendingDown size={13} />}
                 {Math.abs(pctChange).toFixed(1)}% vs 初次記錄
@@ -271,6 +258,8 @@ export default function TrendChart({ metricKey, points, gender, onClose }: Trend
         {/* AI trend analysis */}
         <div className="mt-3 pt-3" style={{ borderTop: "1px solid var(--border)" }}>
           {!aiResult && (
+            <>
+            <GeminiNotice button="讓小C分析此趨勢" sends="這一項每次的日期、判讀結果和升降（不含數字）" />
             <button
               onClick={analyzeWithAI}
               disabled={aiLoading}
@@ -289,10 +278,12 @@ export default function TrendChart({ metricKey, points, gender, onClose }: Trend
                 </>
               )}
             </button>
+            </>
           )}
           {aiResult && (
             <div className="text-xs leading-relaxed mt-1">
               {renderMarkdown(aiResult)}
+              <AnsweredBy model={aiModel} />
             </div>
           )}
         </div>

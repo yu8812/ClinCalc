@@ -82,45 +82,62 @@ export function analyzeLocally(
   const normalCount = items.filter(i => i.status === "normal").length;
   const criticalCount = items.filter(i => isCritical(i.status)).length;
 
-  // Generate risk flags
+  // 每個異常的項目只給一句建議，才不會互相矛盾：
+  // 有專門提醒的寫在 riskFlags，其他的合在 suggestions 講一次。門檻的出處見 referenceRanges.ts。
   const riskFlags: string[] = [];
-  const find = (key: string) => items.find(i => i.key === key);
+  const told = new Set<string>(); // 已經有專門提醒的項目
+  const tell = (keys: string[], text: string) => {
+    riskFlags.push(text);
+    keys.forEach(k => told.add(k));
+  };
+  // 沒填的項目是 NaN，跟什麼數字比都不成立
+  const valueOf = (key: string) => items.find(i => i.key === key)?.value ?? NaN;
 
-  const bp_s = find("systolic");
-  const bp_d = find("diastolic");
-  if (bp_s && bp_s.value >= 140) riskFlags.push("⚠️ 血壓偏高（≥140/90），建議就醫評估高血壓");
-  else if (bp_s && bp_s.value >= 130) riskFlags.push("📋 血壓偏高（130-139），建議定期監測");
+  // 血壓：收縮壓、舒張壓有一個到了就算。休克的徵兆引自 https://www.nhlbi.nih.gov/health/low-blood-pressure
+  const sys = valueOf("systolic");
+  const dia = valueOf("diastolic");
+  const bp = ["systolic", "diastolic"];
+  if (sys >= 180 || dia >= 120) tell(bp, "⚠️ 收縮壓 180 以上或舒張壓 120 以上。先休息一分鐘再量一次，還是這麼高請聯絡醫師。有胸痛、喘、手腳無力或麻、看不清楚、說話不清，請打 119。");
+  else if (sys >= 140 || dia >= 90) tell(bp, "⚠️ 收縮壓 140 以上或舒張壓 90 以上，請看醫師評估是不是高血壓。");
+  else if (sys >= 130 || dia >= 80) tell(bp, "📋 收縮壓 130-139 或舒張壓 80-89，依美國心臟協會的標準是高血壓一期。請在家多量幾天，帶紀錄問醫師。");
+  else if (sys < 90 || dia < 60) tell(bp, "📋 收縮壓低於 90 或舒張壓低於 60，算偏低。請再量一次；會頭暈、噁心或眼前發黑，請看醫師。皮膚濕冷、脈搏又弱又快，請打 119。");
 
-  const ldl = find("ldl");
-  if (ldl && ldl.value >= 160) riskFlags.push("⚠️ LDL 膽固醇偏高，增加心血管疾病風險");
+  if (valueOf("spo2") < 90) tell(["spo2"], "⚠️ 血氧低於 90%，請立即就醫。");
+  if (valueOf("temperature") < 35) tell(["temperature"], "⚠️ 體溫低於 35°C 是低體溫，請立即就醫。");
 
-  const glucose = find("glucose");
-  if (glucose && glucose.value >= 126) riskFlags.push("⚠️ 空腹血糖 ≥126，符合糖尿病診斷標準，請就醫確認");
-  else if (glucose && glucose.value >= 100) riskFlags.push("📋 空腹血糖 100-125，屬於糖尿病前期，建議改善飲食");
+  // 血糖太低要先處理；偏高時，血糖和糖化血色素看比較嚴重的那一個（ADA）
+  const glucose = valueOf("glucose");
+  const hba1c = valueOf("hba1c");
+  if (glucose < 70) tell(["glucose"], "⚠️ 空腹血糖低於 70 是低血糖。正在冒冷汗、手抖或頭暈的話，先吃糖或喝含糖飲料，再就醫。");
+  if (glucose >= 126 || hba1c >= 6.5) tell(["glucose", "hba1c"], "⚠️ 空腹血糖 126 以上或糖化血色素 6.5 以上，到了糖尿病的診斷標準，請看醫師再驗一次確認。");
+  else if (glucose >= 100 || hba1c >= 5.7) tell(["glucose", "hba1c"], "📋 空腹血糖 100-125 或糖化血色素 5.7-6.4，屬於糖尿病前期，請問醫師怎麼追蹤。");
 
-  const bmiItem = find("bmi");
-  const bmiVal = bmiItem?.value ?? bmi;
-  if (bmiVal && bmiVal >= 27) riskFlags.push("📋 BMI 偏高，建議控制體重，降低代謝症候群風險");
+  // KDIGO 2024：慢性腎臟病的定義是持續至少三個月（表 1）；只有一次偏低要重驗（PP 1.1.1.2），
+  // 也可能是急性的（PP 1.1.3.2）；低於 30 建議轉腎臟科（PP 5.1.1、圖 48）
+  const egfr = valueOf("egfr");
+  if (egfr < 30) tell(["egfr"], "⚠️ eGFR 低於 30，請儘快看腎臟科，由醫師確認是急性還是慢性。");
+  else if (egfr < 60) tell(["egfr"], "📋 eGFR 低於 60。只看一次不能確定是慢性腎臟病，要持續三個月以上才算。建議再驗一次 eGFR，並加驗尿蛋白。");
 
-  const egfr = find("egfr");
-  if (egfr && egfr.value < 60) riskFlags.push("⚠️ eGFR < 60，腎功能可能下降，建議追蹤腎功能");
+  if (valueOf("ldl") >= 160) tell(["ldl"], "⚠️ LDL 膽固醇 160 以上，心血管疾病的風險較高，請問醫師要不要治療。");
+  if (valueOf("bmi") >= 27) tell(["bmi"], "📋 BMI 27 以上，依國健署的標準是肥胖，可以和醫師討論體重。");
+  if (valueOf("alt") > 80) tell(["alt"], "⚠️ ALT 超過 80，是參考上限的兩倍多，請看醫師檢查肝臟。");
 
-  const alt = find("alt");
-  if (alt && alt.value > 80) riskFlags.push("⚠️ ALT 明顯升高，建議就醫檢查肝功能");
-
-  // Suggestions
+  // 其他異常的項目。不寫飲食、不寫幾個月後複檢：那要看是哪一項，不能一句話全包
   const suggestions: string[] = [];
-  if (abnormalCount === 0) {
-    suggestions.push("✅ 所有檢測數值均在正常範圍內，請繼續維持健康生活習慣。");
-  } else {
-    if (criticalCount > 0) {
-      suggestions.push(`🔴 其中 ${criticalCount} 項達「嚴重異常」門檻，建議儘速就醫評估。`);
-    }
-    suggestions.push(`共發現 ${abnormalCount} 項數值異常，建議您：`);
-    if (highCount > 0) suggestions.push("• 針對偏高的數值，諮詢醫師是否需要進一步檢查或治療");
-    if (lowCount > 0) suggestions.push("• 針對偏低的數值，留意飲食補充並定期追蹤");
-    suggestions.push("• 建議 3-6 個月後重新檢測，追蹤數值變化");
-    suggestions.push("⚠️ 以上分析僅供參考，不構成醫療診斷，請諮詢醫師獲得專業建議。");
+  const rest = items.filter(i => isAbnormal(i.status) && !told.has(i.key));
+  const severe = rest.filter(i => isCritical(i.status));
+  const mild = rest.length - severe.length;
+  if (severe.length > 0) {
+    suggestions.push(`🔴 ${severe.map(i => i.label_zh).join("、")}嚴重偏高或偏低，請儘快看醫師，不要等下次健檢。`);
+  }
+  if (mild > 0) {
+    suggestions.push(`${told.size + severe.length > 0 ? "其他" : "有"} ${mild} 項不在參考範圍內。要不要再檢查、什麼時候複檢，請帶報告問醫師。`);
+  }
+  if (abnormalCount === 0 && normalCount > 0) {
+    suggestions.push("✅ 填的項目都在參考範圍內。這裡只看得到你填的這幾項，不舒服還是要看醫師。");
+  }
+  if (abnormalCount + normalCount > 0) {
+    suggestions.push("以上是拿數字和參考範圍比對的結果，不是診斷。各家醫院的範圍不太一樣，和你的報告不同時，以報告為準。");
   }
 
   return { items, abnormalCount, highCount, lowCount, normalCount, criticalCount, bmi, riskFlags, suggestions };

@@ -6,11 +6,14 @@ import {
   CATEGORIES,
   getNormalRange,
   checkAbnormal,
-  isHigh, isLow, isCritical,
+  isHigh, isLow, isCritical, isAbnormal,
   type ReferenceItem,
   type AbnormalStatus,
 } from "@/lib/referenceRanges";
 import { analyzeLocally, type AnalysisSummary } from "@/lib/localAnalysis";
+import { outOfLimit } from "@/lib/scanCheck";
+import { AnsweredBy, GeminiNotice } from "@/components/GeminiNotice";
+import LimitNote from "@/components/LimitNote";
 import { saveRecord, saveRecordCloud, getProfile, type UserProfile } from "@/lib/healthStore";
 import {
   ChevronDown, ChevronUp, Info, AlertTriangle,
@@ -25,14 +28,14 @@ interface FormData {
   [key: string]: string;
 }
 
-// 在家量測的項目 keys（家用血壓計、體溫計、血糖機、血氧機、體重計可量）
-const HOME_KEYS = ["systolic", "diastolic", "pulse", "temperature", "weight", "height", "glucose", "spo2"] as const;
+// 在家量測的項目 keys（家用血壓計、體溫計、血糖機、血氧機、體重計、布尺可量）
+const HOME_KEYS = ["systolic", "diastolic", "pulse", "temperature", "weight", "height", "waist", "glucose", "spo2"] as const;
 
 // Category presets: quick-jump shortcuts
 const PRESETS = [
   { label: "慢性腎臟病", cats: ["kidney", "metabolism"], keys: ["egfr", "creatinine", "bun", "uric_acid", "glucose", "hba1c"], highlight: true },
   { label: "糖尿病", cats: ["metabolism"], keys: ["glucose", "hba1c", "insulin"] },
-  { label: "心血管", cats: ["blood", "vitals"], keys: ["cholesterol", "ldl", "hdl", "triglycerides", "bp_sys", "bp_dia"] },
+  { label: "心血管", cats: ["metabolism", "vitals"], keys: ["cholesterol", "ldl", "hdl", "triglycerides", "bp_sys", "bp_dia"] },
   { label: "肝功能", cats: ["liver"], keys: [] },
   { label: "腎功能", cats: ["kidney"], keys: [] },
   { label: "甲狀腺", cats: ["thyroid"], keys: [] },
@@ -46,26 +49,29 @@ const grouped = Object.entries(CATEGORIES).map(([cat, meta]) => ({
   items: REFERENCE_RANGES.filter((r) => r.category === cat),
 }));
 
+// 分期門檻、名稱：KDIGO 2024 指引表 2。60 以上沒有腎臟損傷的證據就不算慢性腎臟病（表 2 附註），
+// 低於 60 要持續三個月以上才算（表 1），只有一次偏低要重驗、也可能是急性的（PP 1.1.1.2、1.1.3.2），
+// 低於 30 建議轉腎臟科（圖 48）。網址見 referenceRanges.ts。
 function CKDStageCard({ egfr }: { egfr: number }) {
   type Stage = { label: string; color: string; bg: string; desc: string; action: string };
   const stage: Stage =
-    egfr >= 90 ? { label: "G1", color: "#16a34a", bg: "rgba(22,163,74,0.08)", desc: "正常或偏高", action: "維持健康生活習慣，建議每年追蹤一次" } :
-    egfr >= 60 ? { label: "G2", color: "#16a34a", bg: "rgba(22,163,74,0.08)", desc: "輕度下降", action: "控制血壓與血糖，每 6 個月追蹤" } :
-    egfr >= 45 ? { label: "G3a", color: "#f59e0b", bg: "rgba(245,158,11,0.08)", desc: "輕至中度下降", action: "建議至腎臟科評估，控制飲食蛋白質攝取" } :
-    egfr >= 30 ? { label: "G3b", color: "#ea580c", bg: "rgba(234,88,12,0.08)", desc: "中至重度下降", action: "積極腎臟科追蹤，評估腎臟保護藥物" } :
-    egfr >= 15 ? { label: "G4", color: "#dc2626", bg: "rgba(220,38,38,0.08)", desc: "重度下降", action: "準備透析或移植評估，嚴格限制飲食" } :
-                 { label: "G5", color: "#9f1239", bg: "rgba(159,18,57,0.08)", desc: "腎衰竭", action: "需立即腎臟科評估透析或腎臟移植" };
+    egfr >= 90 ? { label: "G1", color: "#16a34a", bg: "rgba(22,163,74,0.08)", desc: "正常或偏高", action: "單看 eGFR 沒有問題。要有尿蛋白等腎臟損傷的證據，才算慢性腎臟病。" } :
+    egfr >= 60 ? { label: "G2", color: "#16a34a", bg: "rgba(22,163,74,0.08)", desc: "輕度下降", action: "比年輕人低一點，不一定是生病。要有尿蛋白等腎臟損傷的證據，才算慢性腎臟病。" } :
+    egfr >= 45 ? { label: "G3a", color: "#f59e0b", bg: "rgba(245,158,11,0.08)", desc: "輕至中度下降", action: "只看一次不能確定是慢性腎臟病，要持續三個月以上才算。建議再驗一次 eGFR，並加驗尿蛋白。" } :
+    egfr >= 30 ? { label: "G3b", color: "#ea580c", bg: "rgba(234,88,12,0.08)", desc: "中至重度下降", action: "只看一次不能確定是慢性腎臟病，要持續三個月以上才算。請看醫師，再驗一次 eGFR，並加驗尿蛋白。" } :
+    egfr >= 15 ? { label: "G4", color: "#dc2626", bg: "rgba(220,38,38,0.08)", desc: "重度下降", action: "請儘快看腎臟科，由醫師確認是急性還是慢性，再決定怎麼治療。" } :
+                 { label: "G5", color: "#9f1239", bg: "rgba(159,18,57,0.08)", desc: "腎衰竭", action: "請儘快看腎臟科，由醫師確認是急性還是慢性，並評估要不要透析。" };
 
   return (
     <div className="rounded-xl p-4 mb-4" style={{ background: stage.bg, border: `1px solid ${stage.color}30` }}>
       <div className="flex items-start gap-3">
         <div className="text-center shrink-0">
           <div className="text-2xl font-black" style={{ color: stage.color }}>{stage.label}</div>
-          <div className="text-xs font-medium mt-0.5" style={{ color: stage.color }}>CKD 分期</div>
+          <div className="text-xs font-medium mt-0.5" style={{ color: stage.color }}>eGFR 分期</div>
         </div>
         <div className="flex-1 min-w-0">
           <p className="text-sm font-semibold" style={{ color: "var(--text-primary)" }}>
-            慢性腎臟病 KDIGO 分期：{stage.desc}
+            KDIGO 的 eGFR 分期：{stage.desc}
           </p>
           <p className="text-xs mt-1" style={{ color: "var(--text-secondary)" }}>{stage.action}</p>
           <p className="text-xs mt-2 opacity-60" style={{ color: "var(--text-secondary)" }}>
@@ -108,6 +114,7 @@ function StatusBadge({ status }: { status: AbnormalStatus }) {
 
 function ItemDetail({ item, gender }: { item: ReferenceItem; gender?: "M" | "F" }) {
   const [open, setOpen] = useState(false);
+  const range = getNormalRange(item, gender);
   return (
     <div>
       <button onClick={() => setOpen(!open)}
@@ -121,9 +128,11 @@ function ItemDetail({ item, gender }: { item: ReferenceItem; gender?: "M" | "F" 
         <div className="mt-2 p-3 rounded-lg text-xs leading-relaxed"
           style={{ background: "var(--bg-primary)", color: "var(--text-secondary)" }}>
           <p>{item.explanation_zh}</p>
-          <p className="mt-1 font-medium" style={{ color: "var(--text-primary)" }}>
-            參考範圍：{getNormalRange(item, gender)} {item.unit}
-          </p>
+          {range && (
+            <p className="mt-1 font-medium" style={{ color: "var(--text-primary)" }}>
+              參考範圍：{range} {item.unit}
+            </p>
+          )}
           {item.source && (
             <p className="mt-1 opacity-60">來源：{item.source}</p>
           )}
@@ -145,6 +154,7 @@ export default function DetailCheckPage() {
   const [subjectName, setSubjectName] = useState("");
   const [loading, setLoading] = useState(false);
   const [result, setResult] = useState("");
+  const [model, setModel] = useState("");
   const [error, setError] = useState("");
   const [rotatedWarning, setRotatedWarning] = useState(false);
   const [copied, setCopied] = useState(false);
@@ -152,13 +162,25 @@ export default function DetailCheckPage() {
   const [localResult, setLocalResult] = useState<AnalysisSummary | null>(null);
 
   const catRefs = useRef<Record<string, HTMLDivElement | null>>({});
+  const stageRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
     setProfile(getProfile());
   }, []);
 
-  const set = (key: string, val: string) =>
+  // 展示用：/check/detail?sample=ckd 切到「體檢報告」、填入 eGFR 52、捲到 KDIGO 分期卡。只是填表，不會存檔
+  useEffect(() => {
+    if (new URLSearchParams(window.location.search).get("sample") !== "ckd") return;
+    setDataTab("lab");
+    setOpenCats((prev) => ({ ...prev, kidney: true, metabolism: true }));
+    setForm((prev) => ({ ...prev, egfr: "52" }));
+    setTimeout(() => stageRef.current?.scrollIntoView({ behavior: "smooth", block: "center" }), 400);
+  }, []);
+
+  const set = (key: string, val: string) => {
     setForm((prev) => ({ ...prev, [key]: val }));
+    setError("");
+  };
 
   const toggleCat = (cat: string) =>
     setOpenCats((prev) => ({ ...prev, [cat]: !prev[cat] }));
@@ -180,17 +202,17 @@ export default function DetailCheckPage() {
   useEffect(() => {
     const h = parseFloat(form.height || "");
     const w = parseFloat(form.weight || "");
-    if (h > 0 && w > 0) {
-      const bmi = (w / ((h / 100) ** 2)).toFixed(1);
-      setForm((prev) => ({ ...prev, bmi }));
-    }
+    // 身高、體重沒填或不合理，就不算 BMI
+    const usable = h > 0 && w > 0 && !outOfLimit("height", h) && !outOfLimit("weight", w);
+    const bmi = usable ? (w / ((h / 100) ** 2)).toFixed(1) : "";
+    setForm((prev) => ((prev.bmi ?? "") === bmi ? prev : { ...prev, bmi }));
   }, [form.height, form.weight]);
 
   useEffect(() => {
     const numericForm: Record<string, number> = {};
     for (const [k, v] of Object.entries(form)) {
       const n = parseFloat(v);
-      if (!isNaN(n)) numericForm[k] = n;
+      if (!isNaN(n) && !outOfLimit(k, n)) numericForm[k] = n;
     }
     if (Object.keys(numericForm).length > 0) {
       setLocalResult(analyzeLocally(numericForm, profile.gender));
@@ -202,9 +224,18 @@ export default function DetailCheckPage() {
   const filledItems = REFERENCE_RANGES.filter(
     (r) => form[r.key] !== undefined && form[r.key] !== ""
   );
+  // 人不可能有的數字：不判讀、不送出、不存檔
+  const impossible = filledItems.filter((item) => outOfLimit(item.key, parseFloat(form[item.key])));
+  const statusOf = (item: ReferenceItem): AbnormalStatus =>
+    !form[item.key] || impossible.includes(item) ? "unknown"
+      : checkAbnormal(item, parseFloat(form[item.key]), profile.gender);
 
   const submit = async () => {
     if (filledItems.length === 0 && !symptoms.trim()) return;
+    if (impossible.length > 0) {
+      setError(`這幾項的數字不合理，改好才能分析和儲存：${impossible.map((item) => item.label_zh).join("、")}`);
+      return;
+    }
     setLoading(true);
     setError("");
     setResult("");
@@ -215,10 +246,9 @@ export default function DetailCheckPage() {
       normal: "正常", high: "偏高", low: "偏低",
       critical_high: "嚴重偏高", critical_low: "嚴重偏低",
     };
-    const dataLines = filledItems.map((item) => {
-      const status = checkAbnormal(item, parseFloat(form[item.key]), profile.gender);
+    const dataLines = filledItems.filter((item) => statusOf(item) !== "unknown").map((item) => {
       const range = getNormalRange(item, profile.gender);
-      return `${item.label_zh} (${item.label_en}): ${STATUS_ZH[status] ?? status}（參考範圍 ${range} ${item.unit}）`;
+      return `${item.label_zh} (${item.label_en}): ${STATUS_ZH[statusOf(item)]}（參考範圍 ${range} ${item.unit}）`;
     }).join("\n");
 
     const profileInfo = [
@@ -255,6 +285,7 @@ ${symptoms || "（無）"}
       } else {
         const text: string = data.result;
         setResult(text);
+        setModel(data.model ?? "");
         // Auto-save
         const subjectValue = subject === "self" ? "self" : (subjectName.trim() || "家人");
         const record = {
@@ -292,9 +323,7 @@ ${symptoms || "（無）"}
     setError("");
   };
 
-  const abnormalCount = filledItems.filter(
-    (item) => checkAbnormal(item, parseFloat(form[item.key]), profile.gender) !== "normal"
-  ).length;
+  const abnormalCount = filledItems.filter((item) => isAbnormal(statusOf(item))).length;
 
   return (
     <div className="max-w-3xl mx-auto px-4 py-8 pb-24 md:pb-8">
@@ -320,7 +349,7 @@ ${symptoms || "（無）"}
           className="flex-1 flex items-center justify-center gap-2 py-2.5 text-sm font-medium transition-all"
           style={{
             background: dataTab === "home" ? "var(--accent)" : "var(--bg-card)",
-            color: dataTab === "home" ? "#000" : "var(--text-secondary)",
+            color: dataTab === "home" ? "var(--on-brand)" : "var(--text-secondary)",
           }}>
           <Home size={15} /> 在家量測
         </button>
@@ -329,7 +358,7 @@ ${symptoms || "（無）"}
           className="flex-1 flex items-center justify-center gap-2 py-2.5 text-sm font-medium transition-all"
           style={{
             background: dataTab === "lab" ? "var(--accent)" : "var(--bg-card)",
-            color: dataTab === "lab" ? "#000" : "var(--text-secondary)",
+            color: dataTab === "lab" ? "var(--on-brand)" : "var(--text-secondary)",
           }}>
           <FlaskConical size={15} /> 體檢報告
         </button>
@@ -391,6 +420,7 @@ ${symptoms || "（無）"}
             value={form.height || ""}
             onChange={(e) => set("height", e.target.value)}
           />
+          <LimitNote itemKey="height" value={form.height} />
         </div>
         <div>
           <label className="text-xs mb-1 block" style={{ color: "var(--text-secondary)" }}>體重 (kg)</label>
@@ -398,6 +428,7 @@ ${symptoms || "（無）"}
             value={form.weight || ""}
             onChange={(e) => set("weight", e.target.value)}
           />
+          <LimitNote itemKey="weight" value={form.weight} />
         </div>
         {form.bmi && (
           <div className="col-span-2 sm:col-span-4">
@@ -409,6 +440,7 @@ ${symptoms || "（無）"}
               }}>
               {form.bmi} kg/m²
             </span>
+            <LimitNote itemKey="bmi" value={form.bmi} />
           </div>
         )}
       </div>
@@ -422,7 +454,7 @@ ${symptoms || "（無）"}
         return (
           <div className="mb-5">
             <p className="text-xs mb-3" style={{ color: "var(--text-secondary)" }}>
-              📱 家用設備可量測的項目，填寫後可立即分析趨勢
+              📱 在家量得到的項目，填了就會馬上判讀
             </p>
             {/* 血壓並排 */}
             <div className="card p-4 mb-3">
@@ -433,7 +465,7 @@ ${symptoms || "（無）"}
               <div className="grid grid-cols-2 gap-3">
                 {bpItems.map((item) => {
                   const val = form[item.key];
-                  const status = val ? checkAbnormal(item, parseFloat(val), profile.gender) : "unknown";
+                  const status = statusOf(item);
                   return (
                     <div key={item.key}>
                       <div className="flex items-center justify-between mb-1">
@@ -444,7 +476,7 @@ ${symptoms || "（無）"}
                       </div>
                       <div className="flex items-center gap-2">
                         <input type="number" step="any" className="input-field text-sm flex-1"
-                          placeholder={`正常 < ${item.key === "systolic" ? "120" : "80"}`}
+                          placeholder={getNormalRange(item, profile.gender)}
                           value={val || ""}
                           style={{ borderColor: isHigh(status) ? "rgba(245,158,11,0.5)" : isLow(status) ? "rgba(96,165,250,0.5)" : undefined }}
                           onChange={(e) => set(item.key, e.target.value)} />
@@ -452,6 +484,8 @@ ${symptoms || "（無）"}
                           {item.unit}
                         </span>
                       </div>
+                      <LimitNote itemKey={item.key} value={val} />
+                      <ItemDetail item={item} gender={profile.gender} />
                     </div>
                   );
                 })}
@@ -461,10 +495,11 @@ ${symptoms || "（無）"}
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               {otherItems.map((item) => {
                 const val = form[item.key];
-                const status = val ? checkAbnormal(item, parseFloat(val), profile.gender) : "unknown";
+                const status = statusOf(item);
+                const range = getNormalRange(item, profile.gender);
                 const icons: Record<string, string> = {
                   pulse: "💓", temperature: "🌡️", weight: "⚖️",
-                  height: "📏", glucose: "🍬", spo2: "🫁",
+                  height: "📏", waist: "📐", glucose: "🍬", spo2: "🫁",
                 };
                 return (
                   <div key={item.key} className="card p-4">
@@ -478,7 +513,7 @@ ${symptoms || "（無）"}
                     </div>
                     <div className="flex items-center gap-2">
                       <input type="number" step="any" className="input-field text-sm flex-1"
-                        placeholder={`參考: ${getNormalRange(item, profile.gender)}`}
+                        placeholder={range && `參考: ${range}`}
                         value={val || ""}
                         style={{ borderColor: isHigh(status) ? "rgba(245,158,11,0.5)" : isLow(status) ? "rgba(96,165,250,0.5)" : undefined }}
                         onChange={(e) => set(item.key, e.target.value)}
@@ -488,6 +523,7 @@ ${symptoms || "（無）"}
                         {item.unit}
                       </span>
                     </div>
+                    <LimitNote itemKey={item.key} value={val} />
                     <ItemDetail item={item} gender={profile.gender} />
                   </div>
                 );
@@ -539,8 +575,8 @@ ${symptoms || "（無）"}
               style={{ borderTop: "1px solid var(--border)" }}>
               {items.map((item) => {
                 const val = form[item.key];
-                const numVal = parseFloat(val || "");
-                const status = val ? checkAbnormal(item, numVal, profile.gender) : "unknown";
+                const status = statusOf(item);
+                const range = getNormalRange(item, profile.gender);
                 return (
                   <div key={item.key} className="pt-3">
                     <div className="flex items-center justify-between mb-1">
@@ -553,7 +589,7 @@ ${symptoms || "（無）"}
                       <input
                         type="number" step="any"
                         className="input-field text-sm flex-1"
-                        placeholder={`參考: ${getNormalRange(item, profile.gender)} ${item.unit}`}
+                        placeholder={range ? `參考: ${range} ${item.unit}` : "這一項只適用男性"}
                         value={val || ""}
                         style={{
                           borderColor: isHigh(status) ? "rgba(245,158,11,0.5)" :
@@ -562,11 +598,12 @@ ${symptoms || "（無）"}
                         onChange={(e) => set(item.key, e.target.value)}
                         readOnly={item.key === "bmi"}
                       />
-                      <span className="text-xs shrink-0 w-16 text-right"
+                      <span className="text-xs shrink-0 min-w-16 text-right"
                         style={{ color: "var(--text-secondary)" }}>
                         {item.unit}
                       </span>
                     </div>
+                    <LimitNote itemKey={item.key} value={val} />
                     <ItemDetail item={item} gender={profile.gender} />
                   </div>
                 );
@@ -645,21 +682,21 @@ ${symptoms || "（無）"}
             </div>
           )}
 
-          {localResult.items.filter(i => i.status !== "normal").length > 0 && (
+          {localResult.abnormalCount > 0 && (
             <div className="mb-4">
               <p className="text-xs font-medium mb-2" style={{ color: "var(--text-secondary)" }}>
                 {t.check.abnormal_details}
               </p>
               <div className="space-y-2">
-                {localResult.items.filter(i => i.status !== "normal" && i.status !== "unknown").map(item => (
+                {localResult.items.filter(i => isAbnormal(i.status)).map(item => (
                   <div key={item.key} className="flex items-start gap-3 p-3 rounded-lg"
                     style={{ background: "var(--bg-base)", border: "1px solid var(--border)" }}>
                     <div className="flex-1 min-w-0">
-                      <div className="flex items-center gap-2 mb-0.5">
+                      <div className="flex flex-wrap items-center gap-x-2 mb-0.5">
                         <span className="text-sm font-medium" style={{ color: "var(--text-primary)" }}>
                           {item.label_zh}
                         </span>
-                        <span className="text-xs px-1.5 py-0.5 rounded"
+                        <span className="text-xs px-1.5 py-0.5 rounded whitespace-nowrap"
                           style={{
                             background: isCritical(item.status) ? "rgba(239,68,68,0.15)" : isHigh(item.status) ? "rgba(245,158,11,0.15)" : "rgba(96,165,250,0.15)",
                             color: isCritical(item.status) ? "#ef4444" : isHigh(item.status) ? "var(--warning)" : "#60a5fa",
@@ -698,8 +735,8 @@ ${symptoms || "（無）"}
       )}
 
       {/* CKD KDIGO Staging — shown when eGFR is entered */}
-      {form.egfr && !isNaN(parseFloat(form.egfr)) && (
-        <CKDStageCard egfr={parseFloat(form.egfr)} />
+      {form.egfr && !isNaN(parseFloat(form.egfr)) && !outOfLimit("egfr", parseFloat(form.egfr)) && (
+        <div ref={stageRef}><CKDStageCard egfr={parseFloat(form.egfr)} /></div>
       )}
 
       {/* Subject selector */}
@@ -722,6 +759,8 @@ ${symptoms || "（無）"}
             value={subjectName} onChange={(e) => setSubjectName(e.target.value)} />
         )}
       </div>
+
+      <GeminiNotice button={t.check.ai_deep} sends="每一項的判讀結果（例如「eGFR 偏低」，不含數字）、年齡、性別和你寫的症狀" />
 
       {/* Actions */}
       <div className="flex flex-wrap gap-2 mb-6">
@@ -794,6 +833,7 @@ ${symptoms || "（無）"}
           <div className="text-sm leading-relaxed">
             {renderMarkdown(result)}
           </div>
+          <AnsweredBy model={model} />
           <div className="mt-4 pt-3 text-xs"
             style={{ borderTop: "1px solid var(--border)", color: "var(--warning)" }}>
             ⚠️ {t.common.aiDisclaimer}

@@ -1,7 +1,7 @@
 /**
  * sync-references.mjs
  * 從本地 referenceRanges.ts 同步數據到 Supabase
- * 每月由 GitHub Action 自動執行，也可手動執行：
+ * 手動執行，或在 GitHub Actions 手動觸發 sync-references.yml：
  *   node scripts/sync-references.mjs
  *
  * 需要環境變數：

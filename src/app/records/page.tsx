@@ -7,7 +7,8 @@ import {
   getProfile,
   type HealthRecord,
 } from "@/lib/healthStore";
-import { REFERENCE_RANGES } from "@/lib/referenceRanges";
+import { REFERENCE_RANGES, checkAbnormal, isAbnormal } from "@/lib/referenceRanges";
+import { outOfLimit } from "@/lib/scanCheck";
 import { createClient } from "@/lib/supabase";
 import { Trash2, ChevronDown, ChevronUp, Brain, ScanLine, CalendarDays, ClipboardList, Cloud, HardDrive, Upload, TrendingUp } from "lucide-react";
 import TrendChart from "@/components/TrendChart";
@@ -22,11 +23,22 @@ function formatDate(iso: string) {
   });
 }
 
+// 簡易自查和展示帳號存的欄位名稱，和 35 項的 key 不同
+const OTHER_NAMES: Record<string, string> = { temp: "temperature", bpSys: "systolic", bpDia: "diastolic", hr: "pulse" };
+
+/** 一筆記錄裡屬於 35 項的數字。以前沒有檢查就存進去的不合理數字（身高 8 公分）會標出來，不畫進趨勢圖 */
+function readings(record: HealthRecord) {
+  return Object.entries(record.data || {}).flatMap(([name, raw]) => {
+    const item = REFERENCE_RANGES.find((r) => r.key === (OTHER_NAMES[name] ?? name));
+    const value = parseFloat(String(raw));
+    return item && !isNaN(value) ? [{ item, value, impossible: !!outOfLimit(item.key, value) }] : [];
+  });
+}
+
 function RecordCard({ record, onDelete }: { record: HealthRecord; onDelete: () => void }) {
   const [open, setOpen] = useState(false);
   const { t } = useLang();
-  const filledKeys = Object.entries(record.data || {}).filter(([, v]) => v !== "" && v !== undefined);
-  const itemMap = Object.fromEntries(REFERENCE_RANGES.map((r) => [r.key, r]));
+  const values = readings(record);
 
   return (
     <div className="card mb-3">
@@ -57,8 +69,8 @@ function RecordCard({ record, onDelete }: { record: HealthRecord; onDelete: () =
             </div>
           </div>
           <div className="flex items-center gap-2">
-            {filledKeys.length > 0 && (
-              <span className="badge">{filledKeys.length}{t.records.items}</span>
+            {values.length > 0 && (
+              <span className="badge">{values.length}{t.records.items}</span>
             )}
             <button onClick={onDelete}
               className="w-7 h-7 rounded-lg flex items-center justify-center transition-colors hover:bg-red-500/10"
@@ -76,23 +88,20 @@ function RecordCard({ record, onDelete }: { record: HealthRecord; onDelete: () =
 
       {open && (
         <div className="px-4 pb-4" style={{ borderTop: "1px solid var(--border)" }}>
-          {filledKeys.length > 0 && (
+          {values.length > 0 && (
             <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 mt-3 mb-3">
-              {filledKeys.map(([key, val]) => {
-                const item = itemMap[key];
-                if (!item) return null;
-                return (
-                  <div key={key} className="p-2 rounded-lg text-xs"
-                    style={{ background: "var(--bg-base)" }}>
-                    <p className="font-medium" style={{ color: "var(--text-primary)" }}>
-                      {item.label_zh}
-                    </p>
-                    <p style={{ color: "var(--accent)" }}>
-                      {val} {item.unit}
-                    </p>
-                  </div>
-                );
-              })}
+              {values.map(({ item, value, impossible }) => (
+                <div key={item.key} className="p-2 rounded-lg text-xs"
+                  style={{ background: "var(--bg-base)" }}>
+                  <p className="font-medium" style={{ color: "var(--text-primary)" }}>
+                    {item.label_zh}
+                  </p>
+                  <p style={{ color: impossible ? "var(--danger)" : "var(--accent)" }}>
+                    {value} {item.unit}
+                  </p>
+                  {impossible && <p style={{ color: "var(--danger)" }}>數字不合理，不列入趨勢</p>}
+                </div>
+              ))}
             </div>
           )}
 
@@ -124,19 +133,14 @@ function RecordCard({ record, onDelete }: { record: HealthRecord; onDelete: () =
   );
 }
 
-function getTrendableMetrics(records: HealthRecord[], subjectFilter?: string) {
+function getTrendableMetrics(records: HealthRecord[], subject: string) {
   const counts: Record<string, { date: string; value: number }[]> = {};
-  const target = subjectFilter ?? "self";
   const sorted = [...records]
-    .filter((r) => (r.subject ?? "self") === target)
+    .filter((r) => (r.subject ?? "self") === subject)
     .sort((a, b) => new Date(a.date).getTime() - new Date(b.date).getTime());
   for (const r of sorted) {
-    for (const [key, val] of Object.entries(r.data || {})) {
-      const num = typeof val === "number" ? val : parseFloat(val as string);
-      if (!isNaN(num) && isFinite(num)) {
-        if (!counts[key]) counts[key] = [];
-        counts[key].push({ date: r.date, value: num });
-      }
+    for (const { item, value, impossible } of readings(r)) {
+      if (!impossible) (counts[item.key] ??= []).push({ date: r.date, value });
     }
   }
   return Object.entries(counts)
@@ -197,7 +201,7 @@ export default function RecordsPage() {
     const rows = localRecords.map((r) => ({
       user_id: user.id,
       type: r.source,
-      data: { ...r.data, _symptoms: r.symptoms ?? null },
+      data: { ...r.data, _symptoms: r.symptoms ?? null, _subject: r.subject ?? "self" },
       ai_analysis: r.aiAnalysis ?? null,
       created_at: r.date,
     }));
@@ -211,18 +215,24 @@ export default function RecordsPage() {
     setMigrating(false);
   };
 
+  // 趨勢一次看一個人：預設本人，沒有本人的記錄就看第一個。
+  // 記錄裡沒有存家人的性別，範圍會照沒選性別的方式，標「（男性）」
+  const subjects = [...new Set(records.map((r) => r.subject ?? "self"))];
+  const who = subjects.includes(selectedSubject) ? selectedSubject : subjects[0];
+  const trendable = getTrendableMetrics(records, who);
+  const sex = who === "self" ? gender : undefined;
+
   return (
     <div className="max-w-3xl mx-auto px-4 py-8 pb-24 md:pb-8">
       {/* TrendChart modal */}
       {selectedMetric && (() => {
-        const trendable = getTrendableMetrics(records, selectedSubject);
         const found = trendable.find((t) => t.key === selectedMetric);
         if (!found) return null;
         return (
           <TrendChart
             metricKey={found.key}
             points={found.points}
-            gender={gender}
+            gender={sex}
             onClose={() => setSelectedMetric(null)}
           />
         );
@@ -271,9 +281,8 @@ export default function RecordsPage() {
       )}
 
       {/* Trend analysis section */}
-      {!loading && records.length > 0 && (() => {
-        const trendable = getTrendableMetrics(records);
-        if (trendable.length === 0) return null;
+      {!loading && (() => {
+        if (trendable.length === 0 && subjects.length <= 1) return null;
         return (
           <div className="card mb-5 p-4">
             <div className="flex items-center gap-2 mb-3 flex-wrap">
@@ -283,7 +292,6 @@ export default function RecordsPage() {
               </span>
               {/* Subject tabs */}
               {(() => {
-                const subjects = [...new Set(records.map((r) => r.subject ?? "self"))];
                 if (subjects.length <= 1) return null;
                 return (
                   <div className="flex gap-1 ml-auto">
@@ -292,8 +300,8 @@ export default function RecordsPage() {
                         onClick={() => { setSelectedSubject(s); setSelectedMetric(null); }}
                         className="px-2.5 py-1 rounded-full text-xs font-medium transition-all"
                         style={{
-                          background: selectedSubject === s ? "var(--accent)" : "var(--bg-base)",
-                          color: selectedSubject === s ? "#fff" : "var(--text-primary)",
+                          background: who === s ? "var(--accent)" : "var(--bg-base)",
+                          color: who === s ? "#fff" : "var(--text-primary)",
                           border: "1px solid var(--border)",
                         }}>
                         {s === "self" ? t.records.self : s}
@@ -304,15 +312,15 @@ export default function RecordsPage() {
               })()}
             </div>
             <div className="flex flex-wrap gap-2">
+              {trendable.length === 0 && (
+                <p className="text-xs" style={{ color: "var(--text-secondary)" }}>
+                  同一項要有兩次以上的數字才看得到趨勢。
+                </p>
+              )}
               {trendable.map(({ key, points }) => {
-                const ref = REFERENCE_RANGES.find((r) => r.key === key);
+                const ref = REFERENCE_RANGES.find((r) => r.key === key)!;
                 const last = points[points.length - 1];
-                const normalRange =
-                  (gender === "M" ? ref?.normal?.male : gender === "F" ? ref?.normal?.female : undefined) ??
-                  ref?.normal?.general;
-                const abnormal =
-                  (normalRange?.min != null && last.value < normalRange.min) ||
-                  (normalRange?.max != null && last.value > normalRange.max);
+                const abnormal = isAbnormal(checkAbnormal(ref, last.value, sex));
                 return (
                   <button
                     key={key}
@@ -324,7 +332,7 @@ export default function RecordsPage() {
                       border: `1px solid ${abnormal ? "rgba(239,68,68,0.3)" : "var(--border)"}`,
                     }}
                   >
-                    {ref?.label_zh ?? key}
+                    {ref.label_zh}
                     <span style={{ color: abnormal ? "#ef4444" : "var(--accent)", opacity: 0.8 }}>
                       {points.length}筆
                     </span>

@@ -190,7 +190,7 @@ export default function RemindersPage() {
                       className="flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs transition-all"
                       style={{
                         background: active ? "var(--accent)" : "var(--bg-base)",
-                        color: active ? "#000" : "var(--text-secondary)",
+                        color: active ? "var(--on-brand)" : "var(--text-secondary)",
                         border: `1px solid ${active ? "var(--accent)" : "var(--border)"}`,
                       }}
                     >
@@ -212,7 +212,7 @@ export default function RemindersPage() {
                     className="w-9 h-9 rounded-full text-xs font-medium transition-all"
                     style={{
                       background: selectedDays.includes(i) ? "var(--accent)" : "var(--bg-base)",
-                      color: selectedDays.includes(i) ? "#000" : "var(--text-primary)",
+                      color: selectedDays.includes(i) ? "var(--on-brand)" : "var(--text-primary)",
                       border: "1px solid var(--border)",
                     }}>
                     {label}

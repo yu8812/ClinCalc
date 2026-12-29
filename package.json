@@ -7,7 +7,7 @@
     "build": "next build --webpack",
     "start": "next start",
     "lint": "eslint",
-    "test": "node scripts/check-kdigo-boundaries.mjs",
+    "test": "node scripts/check-kdigo-boundaries.mjs && node --disable-warning=ExperimentalWarning scripts/check-scan-rules.mjs && node --disable-warning=ExperimentalWarning scripts/check-advice.mjs",
     "cf:build": "opennextjs-cloudflare build",
     "cf:preview": "opennextjs-cloudflare build && wrangler dev",
     "cf:deploy": "opennextjs-cloudflare build && wrangler deploy"

@@ -253,7 +253,7 @@ export default function MedsPage() {
             className="shrink-0 text-xs px-3 py-1.5 rounded-full transition-all"
             style={{
               background: catFilter === "all" ? "var(--accent)" : "var(--bg-card)",
-              color: catFilter === "all" ? "#000" : "var(--text-secondary)",
+              color: catFilter === "all" ? "var(--on-brand)" : "var(--text-secondary)",
               border: "1px solid var(--border)",
             }}>
             全部 ({meds.length})

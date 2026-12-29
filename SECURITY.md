@@ -23,9 +23,9 @@ ClinCalc 在多個層級實作安全控制：
 
 ### 應用層
 
-- **本地優先判讀**：35 項體檢指標的判讀邏輯**完全在瀏覽器執行**，原始檢驗數值不上傳第三方
+- **本地優先判讀**：35 項體檢指標的判讀邏輯**完全在瀏覽器執行**，AI 分析只送出判讀結果。拍照辨識會把照片、簡單自查會把症狀和有填的生命徵象送到 Gemini，完整的清單在 [README](README.md#送到-gemini-的資料)
 - **HTTPS only**：透過 Cloudflare Workers 強制 HTTPS
-- **CSP headers**：限制可載入的外部資源
+- **安全標頭**：不准別的網站用 iframe 嵌入、不載入 plugin、`<base>` 不能被改（CSP），另有 HSTS 和 nosniff。CSP 沒有限制 script 的來源，原因寫在 `next.config.ts`
 - **無 client-side AI key**：所有 Gemini 呼叫透過後端代理
 
 ### 資料庫層

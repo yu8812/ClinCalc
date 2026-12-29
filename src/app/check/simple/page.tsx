@@ -7,6 +7,9 @@ import { saveRecord, saveRecordCloud } from "@/lib/healthStore";
 import { renderMarkdown } from "@/lib/renderMarkdown";
 import { useLang } from "@/contexts/LanguageContext";
 import BodyMap from "@/components/BodyMap";
+import LimitNote from "@/components/LimitNote";
+import { AnsweredBy, GeminiNotice } from "@/components/GeminiNotice";
+import { itemOf, outOfLimit } from "@/lib/scanCheck";
 
 const SYMPTOM_CHIPS = [
   "頭痛", "頭暈", "發燒", "畏寒", "疲勞倦怠",
@@ -46,15 +49,21 @@ export default function SimpleCheckPage() {
   const [subjectName, setSubjectName] = useState("");
   const [loading, setLoading] = useState(false);
   const [result, setResult] = useState("");
+  const [model, setModel] = useState("");
   const [urgency, setUrgency] = useState<typeof URGENCY_LEVELS[0] | null>(null);
   const [error, setError] = useState("");
   const [rotatedWarning, setRotatedWarning] = useState(false);
   const [copied, setCopied] = useState(false);
   const [saved, setSaved] = useState(false);
 
-  const bmi = height && weight
+  // 身高、體重不合理，就不算 BMI
+  const bmi = height && weight && !outOfLimit("height", parseFloat(height)) && !outOfLimit("weight", parseFloat(weight))
     ? (parseFloat(weight) / (parseFloat(height) / 100) ** 2).toFixed(1)
     : null;
+
+  // 人不可能有的數字：不送出、不存檔（上下限和 /check/detail 同一張表）
+  const vitals = { height, weight, bmi: bmi ?? "", temperature: temp, systolic: bpSys, diastolic: bpDia, pulse: hr };
+  const impossible = Object.entries(vitals).filter(([key, v]) => outOfLimit(key, parseFloat(v))).map(([key]) => key);
 
   const toggleChip = (c: string) =>
     setChips((prev) => prev.includes(c) ? prev.filter((x) => x !== c) : [...prev, c]);
@@ -63,6 +72,10 @@ export default function SimpleCheckPage() {
 
   const submit = async () => {
     if (!canSubmit) return;
+    if (impossible.length > 0) {
+      setError(`這幾項的數字不合理，改好才能分析和儲存：${impossible.map((key) => itemOf(key).label_zh).join("、")}`);
+      return;
+    }
     setLoading(true);
     setError("");
     setResult("");
@@ -119,6 +132,7 @@ export default function SimpleCheckPage() {
       } else {
         const text: string = data.result;
         setResult(text);
+        setModel(data.model ?? "");
         // Parse urgency
         if (text.includes("🔴")) setUrgency(URGENCY_LEVELS[0]);
         else if (text.includes("🟠")) setUrgency(URGENCY_LEVELS[1]);
@@ -184,7 +198,7 @@ export default function SimpleCheckPage() {
               className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium transition-all"
               style={{
                 background: symptomTab === "map" ? "var(--accent)" : "var(--bg-card)",
-                color: symptomTab === "map" ? "#000" : "var(--text-secondary)",
+                color: symptomTab === "map" ? "var(--on-brand)" : "var(--text-secondary)",
               }}>
               <Map size={12} /> 身體地圖
             </button>
@@ -193,7 +207,7 @@ export default function SimpleCheckPage() {
               className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium transition-all"
               style={{
                 background: symptomTab === "list" ? "var(--accent)" : "var(--bg-card)",
-                color: symptomTab === "list" ? "#000" : "var(--text-secondary)",
+                color: symptomTab === "list" ? "var(--on-brand)" : "var(--text-secondary)",
               }}>
               <List size={12} /> 症狀清單
             </button>
@@ -209,7 +223,7 @@ export default function SimpleCheckPage() {
                 className="px-3 py-1.5 rounded-full text-xs font-medium transition-all"
                 style={{
                   background: chips.includes(c) ? "var(--accent)" : "var(--bg-primary)",
-                  color: chips.includes(c) ? "#000" : "var(--text-secondary)",
+                  color: chips.includes(c) ? "var(--on-brand)" : "var(--text-secondary)",
                   border: `1px solid ${chips.includes(c) ? "var(--accent)" : "var(--border)"}`,
                 }}>
                 {c}
@@ -245,7 +259,7 @@ export default function SimpleCheckPage() {
                 className="px-3 py-1 rounded-full text-xs transition-all"
                 style={{
                   background: duration === d ? "var(--accent)" : "var(--bg-primary)",
-                  color: duration === d ? "#000" : "var(--text-secondary)",
+                  color: duration === d ? "var(--on-brand)" : "var(--text-secondary)",
                   border: `1px solid ${duration === d ? "var(--accent)" : "var(--border)"}`,
                 }}>
                 {d}
@@ -335,43 +349,52 @@ export default function SimpleCheckPage() {
             <p className="text-xs mb-1" style={{ color: "var(--text-secondary)" }}>體溫 (°C)</p>
             <input type="number" className="input-field text-sm" placeholder="36.5"
               step="0.1" value={temp} onChange={(e) => setTemp(e.target.value)} />
+            <LimitNote itemKey="temperature" value={temp} />
           </div>
           <div>
             <p className="text-xs mb-1" style={{ color: "var(--text-secondary)" }}>身高 (cm)</p>
             <input type="number" className="input-field text-sm" placeholder="170"
               value={height} onChange={(e) => setHeight(e.target.value)} />
+            <LimitNote itemKey="height" value={height} />
           </div>
           <div>
             <p className="text-xs mb-1" style={{ color: "var(--text-secondary)" }}>體重 (kg)</p>
             <input type="number" className="input-field text-sm" placeholder="65"
               value={weight} onChange={(e) => setWeight(e.target.value)} />
+            <LimitNote itemKey="weight" value={weight} />
           </div>
           {bmi && (
-            <div className="flex items-end pb-2">
+            <div className="self-end pb-2">
               <span className="text-xs" style={{ color: "var(--text-secondary)" }}>BMI：</span>
               <span className="text-sm font-bold ml-1"
                 style={{ color: parseFloat(bmi) >= 24 ? "var(--warning)" : parseFloat(bmi) < 18.5 ? "#60a5fa" : "var(--accent)" }}>
                 {bmi}
               </span>
+              <LimitNote itemKey="bmi" value={bmi} />
             </div>
           )}
           <div>
             <p className="text-xs mb-1" style={{ color: "var(--text-secondary)" }}>收縮壓 (mmHg)</p>
-            <input type="number" className="input-field text-sm" placeholder="120"
+            <input type="number" className="input-field text-sm" placeholder="115"
               value={bpSys} onChange={(e) => setBpSys(e.target.value)} />
+            <LimitNote itemKey="systolic" value={bpSys} />
           </div>
           <div>
             <p className="text-xs mb-1" style={{ color: "var(--text-secondary)" }}>舒張壓 (mmHg)</p>
-            <input type="number" className="input-field text-sm" placeholder="80"
+            <input type="number" className="input-field text-sm" placeholder="75"
               value={bpDia} onChange={(e) => setBpDia(e.target.value)} />
+            <LimitNote itemKey="diastolic" value={bpDia} />
           </div>
           <div>
             <p className="text-xs mb-1" style={{ color: "var(--text-secondary)" }}>心跳 (次/分)</p>
             <input type="number" className="input-field text-sm" placeholder="75"
               value={hr} onChange={(e) => setHr(e.target.value)} />
+            <LimitNote itemKey="pulse" value={hr} />
           </div>
         </div>
       </div>
+
+      <GeminiNotice button={t.check.analyze_btn} sends="你選的症狀、寫的描述，和上面填的年齡、性別、身高、體重、體溫、血壓、心跳" />
 
       {/* Submit */}
       <button onClick={submit} disabled={loading || !canSubmit}
@@ -459,6 +482,7 @@ export default function SimpleCheckPage() {
             <div className="text-sm leading-relaxed">
               {renderMarkdown(result)}
             </div>
+            <AnsweredBy model={model} />
             <div className="mt-4 pt-3 text-xs"
               style={{ borderTop: "1px solid var(--border)", color: "var(--warning)" }}>
               ⚠️ {t.common.aiDisclaimer}

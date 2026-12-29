@@ -110,7 +110,7 @@ export default function ProfilePage() {
       {/* Header */}
       <div className="flex items-center gap-3 mb-8">
         <div className="w-14 h-14 rounded-2xl flex items-center justify-center text-xl font-bold"
-          style={{ background: "var(--accent)", color: "#000" }}>
+          style={{ background: "var(--accent)", color: "var(--on-brand)" }}>
           {profile.name?.charAt(0)?.toUpperCase() || email.charAt(0).toUpperCase() || "U"}
         </div>
         <div>
@@ -141,7 +141,7 @@ export default function ProfilePage() {
         <div>
           <label className="block text-sm font-medium mb-1.5" style={{ color: "var(--text-primary)" }}>
             性別 <span className="text-xs font-normal" style={{ color: "var(--text-secondary)" }}>
-              （影響健康數值參考範圍）
+              （自查時要另外選）
             </span>
           </label>
           <div className="grid grid-cols-3 gap-2">
@@ -154,7 +154,7 @@ export default function ProfilePage() {
                   className="py-2 rounded-xl text-sm font-medium transition-all"
                   style={{
                     background: active ? "var(--accent)" : "var(--bg-base)",
-                    color: active ? "#000" : "var(--text-secondary)",
+                    color: active ? "var(--on-brand)" : "var(--text-secondary)",
                     border: `1px solid ${active ? "var(--accent)" : "var(--border)"}`,
                   }}>
                   {label}
@@ -264,7 +264,7 @@ export default function ProfilePage() {
       </div>
 
       <p className="text-xs text-center mt-4" style={{ color: "var(--text-secondary)", opacity: 0.5 }}>
-        你的資料僅用於個人化健康參考範圍，不會與第三方共享。
+        這裡填的資料存在你的帳號裡，不會傳給 Gemini。
       </p>
     </div>
   );

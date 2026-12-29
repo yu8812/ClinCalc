@@ -2,8 +2,9 @@
 
 | 檔案 | 用途 |
 |---|---|
-| `referenceRanges.ts` | **核心知識庫**：35 項指標中英名、單位、男女參考區間、健康解讀、來源指引（KDIGO 2024 / ADA / ACC-AHA） |
-| `localAnalysis.ts` | 本地判讀引擎：`checkAbnormal()` 判定正常/偏高/偏低 |
+| `referenceRanges.ts` | **核心知識庫**：35 項指標中英名、單位、男女參考區間、健康解讀、出處（長庚檢驗手冊、KDIGO 2024、ADA、AHA 等）；`checkAbnormal()` 判定正常/偏高/偏低 |
+| `localAnalysis.ts` | 本地判讀引擎：`analyzeLocally()` 逐項判定，再給提醒和建議，每個異常的項目只講一次 |
+| `scanCheck.ts` | 拍照讀值的核對：模型只抄數字，抄得對不對由六條固定規則檢查（`npm test` 會測）；`outOfLimit()` 擋掉人不可能有的數字 |
 | `healthStore.ts` | 個人健康記錄存取 |
 | `medReminders.ts` | 用藥提醒排程（本地通知） |
 | `i18n.ts` | 中英雙語字串 |

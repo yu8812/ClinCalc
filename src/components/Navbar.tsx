@@ -94,7 +94,7 @@ export default function Navbar() {
           {/* Logo */}
           <Link href="/" className="flex items-center gap-2 mr-4 shrink-0">
             <div className="w-8 h-8 rounded-lg flex items-center justify-center font-black text-sm"
-              style={{ background: "var(--accent)", color: "#000" }}>
+              style={{ background: "var(--accent)", color: "var(--on-brand)" }}>
               C+
             </div>
             <div className="leading-none">
@@ -102,7 +102,7 @@ export default function Navbar() {
                 ClinCalc
               </div>
               <div className="text-[10px]" style={{ color: "var(--text-secondary)" }}>
-                精準計算臨床決策平台
+                健康資訊平台
               </div>
             </div>
           </Link>
@@ -139,7 +139,7 @@ export default function Navbar() {
                   className="flex items-center gap-2 px-2 py-1.5 rounded-lg transition-all hover:opacity-80"
                   style={{ color: "var(--text-primary)" }}>
                   <div className="w-7 h-7 rounded-full flex items-center justify-center text-xs font-bold"
-                    style={{ background: "var(--accent)", color: "#000" }}>
+                    style={{ background: "var(--accent)", color: "var(--on-brand)" }}>
                     {avatarLetter}
                   </div>
                   <span className="text-sm max-w-[80px] truncate">{displayName}</span>
@@ -171,7 +171,7 @@ export default function Navbar() {
         <div className="px-4 h-13 flex items-center justify-between">
           <Link href="/" className="flex items-center gap-2">
             <div className="w-7 h-7 rounded-lg flex items-center justify-center font-black text-xs"
-              style={{ background: "var(--accent)", color: "#000" }}>
+              style={{ background: "var(--accent)", color: "var(--on-brand)" }}>
               C+
             </div>
             <span className="font-bold text-sm" style={{ color: "var(--text-primary)" }}>
@@ -190,7 +190,7 @@ export default function Navbar() {
             {user ? (
               <Link href="/dashboard" className="btn-ghost px-2 py-1">
                 <div className="w-6 h-6 rounded-full flex items-center justify-center text-xs font-bold"
-                  style={{ background: "var(--accent)", color: "#000" }}>
+                  style={{ background: "var(--accent)", color: "var(--on-brand)" }}>
                   {avatarLetter}
                 </div>
               </Link>

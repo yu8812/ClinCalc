@@ -18,7 +18,7 @@ export const translations = {
       agree: "我已了解，繼續使用",
     },
     home: {
-      tagline: "臨床決策輔助平台・完全免費・無需安裝",
+      tagline: "看懂體檢報告・完全免費・無需安裝",
       headline1: "精準分析",
       headline2: "健康決策",
       sub: "結合 Gemini AI，支援圖片辨識、數據分析、醫療翻譯，幫助您更清楚了解自身健康狀況。",
@@ -192,7 +192,7 @@ export const translations = {
       agree: "I understand, continue",
     },
     home: {
-      tagline: "Clinical Decision Support · Completely Free · No Installation",
+      tagline: "Understand Your Lab Report · Completely Free · No Installation",
       headline1: "Precise Analysis",
       headline2: "Health Decisions",
       sub: "Powered by Gemini AI — image recognition, data analysis, and medical translation to help you better understand your health.",

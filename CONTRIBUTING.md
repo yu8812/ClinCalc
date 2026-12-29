@@ -13,7 +13,7 @@
 ### 報告 bug
 
 1. 確認 issue 還沒被回報過（搜尋現有 issues）
-2. 開新 issue，使用 bug template
+2. 開新 issue
 3. 提供：
    - 重現步驟
    - 期待行為 vs 實際行為
@@ -22,7 +22,7 @@
 
 ### 提出新功能
 
-1. 開新 issue，使用 feature request template
+1. 開新 issue
 2. 說明：
    - 解決什麼問題
    - 預期使用者場景
@@ -60,10 +60,10 @@ PR 描述請包含：
 ### 本地啟動
 
 ```bash
-git clone https://github.com/RO883C/clincalc.git
-cd clincalc
+git clone https://github.com/yu8812/ClinCalc.git
+cd ClinCalc
 npm install
-cp .env.local.example .env.local  # 填入你的 keys
+# 照 README 的範本建立 .env.local，填入你的 keys
 npm run dev                        # macOS/Linux
 npx next dev --webpack             # Windows
 ```
@@ -74,7 +74,6 @@ npx next dev --webpack             # Windows
 
 - **TypeScript strict mode**：所有新檔案必須通過型別檢查
 - **ESLint**：commit 前跑 `npm run lint`
-- **Prettier**：commit 前跑 `npm run format`
 - **檔案命名**：
   - React component: `PascalCase.tsx`
   - utility: `camelCase.ts`
@@ -86,8 +85,8 @@ npx next dev --webpack             # Windows
 # 跑所有測試
 npm test
 
-# 跑特定測試
-npm test -- --grep "KDIGO"
+# 只跑其中一支，例如 KDIGO 邊界值
+node scripts/check-kdigo-boundaries.mjs
 ```
 
 新功能請附上測試。修 bug 請附上重現該 bug 的測試。
@@ -100,7 +99,7 @@ npm test -- --grep "KDIGO"
 
 - **改動 RLS policy 的 PR**（這是核心安全層，要本人審慎評估）
 - **改動 Gemini prompt 結構**（這影響整體 AI 行為）
-- **加入會洩漏個資的 features**（如把資料上傳到第三方）
+- **加入會洩漏個資的 features**（如把資料送到 Gemini 以外的第三方）
 - **加入打廣告 / SEO 操作**
 
 ## 行為準則
@@ -123,6 +122,6 @@ npm test -- --grep "KDIGO"
 有問題 / 想討論：
 
 📧 yuyulsc881209@icloud.com
-🌐 [GitHub: @RO883C](https://github.com/RO883C)
+🌐 [GitHub: yu8812](https://github.com/yu8812)
 
 謝謝你考慮貢獻！
